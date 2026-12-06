@@ -118,9 +118,6 @@ It also achieved the highest Boundary IoU score of **0.4530**, meaning it was be
 
 Although CE + Dice achieved slightly higher pixel accuracy, Dice Loss gave the best overall segmentation performance based on mIoU.
 
-The final comparison results were saved in:
-
-`results/task2_loss_study_summary.json`
 
 ---
 
