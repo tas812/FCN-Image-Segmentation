@@ -1,130 +1,153 @@
+# FCN Image Segmentation
 
+A PyTorch project that trains and compares fully convolutional networks for pixel-level segmentation of the [Oxford-IIIT Pet Dataset](https://www.robots.ox.ac.uk/~vgg/data/pets/). The implementation covers baseline architecture, loss functions, learning-rate schedules, and deep supervision.
 
+The notebook predicts three classes:
 
-# Task 1 — Baseline FCN Model
+| Class | Label |
+| --- | ---: |
+| Pet | 0 |
+| Background | 1 |
+| Boundary | 2 |
 
-## 1. Model Architecture
+The original trimap labels `1`, `2`, and `3` are remapped to `0`, `1`, and `2`.
 
-- We built a Baseline FCN (Fully Convolutional Network) from scratch for image segmentation.
-- The model follows a U-Net style Encoder–Decoder structure.
-- It uses no fully connected (`nn.Linear`) layers.
-- The encoder extracts important features from the input image using convolution layers.
-- It has three downsampling stages, where the number of channels increases from 3 to 32, 64, and 128.
-- A bottleneck layer with 256 channels is used to learn deeper image features.
-- The decoder gradually increases the image size using transposed convolutions.
-- Skip connections are used to bring back important details from the encoder.
-- Finally, a 1×1 convolution produces three output classes for every pixel:
-  - Pet
-  - Background
-  - Boundary
+![Training and validation curves](report_assets/all_training_validation_curves.png)
 
-The final output shape is `[B, 3, 128, 128]`.
+## Project contents
 
-## 2. Training Setup
-
-We trained the model using the following settings:
-
-- Training images: 1,600
-- Validation images: 400
-- Random seed: 42
-- Batch size: 16
-- Training epochs: 20
-- Optimizer: Adam
-- Learning rate: 0.001
-- Loss function: Cross-Entropy Loss
-
-We evaluated the model on the validation dataset after training.
-
-## 3. Results
-
-The best result was achieved at Epoch 16.
-
-| Evaluation Metric | Score |
+| File | Description |
 | --- | --- |
-| Mean IoU (mIoU) | 0.6777 |
-| Pixel Accuracy | 0.8668 |
-| Pet IoU | 0.7506 |
-| Background IoU | 0.8568 |
-| Boundary IoU | 0.4257 |
+| [`UPDATE3.ipynb`](UPDATE3.ipynb) | Complete data preparation, training, evaluation, and report-generation workflow |
+| [`REPORT.md`](REPORT.md) | Experimental findings, result tables, curves, and qualitative examples |
+| [`report_assets/`](report_assets/) | Generated training curves and qualitative test predictions |
 
-### What Does This Mean?
+## Model
 
-The model performed well at identifying pets and backgrounds. However, it had more difficulty detecting boundary pixels.
+The baseline is a U-Net-style fully convolutional encoder-decoder:
 
-The trained model and training history were saved in `results/task1_baseline_fcn/`.
+- Three encoder stages: 32, 64, and 128 channels
+- 256-channel bottleneck
+- Transposed-convolution upsampling
+- Encoder skip connections
+- Three-class `1 x 1` final prediction head
+- No fully connected (`nn.Linear`) layers
+- Output shape: `[batch_size, 3, 128, 128]`
 
----
+Task 4 adds auxiliary prediction heads to decoder stages `d3` and `d2`. These heads use the same loss as the final head and are trained with:
 
-# Task 2 — Comparing Different Loss Functions
+```text
+L_total = L_final + lambda_d3 * L_d3 + lambda_d2 * L_d2
+```
 
-## 1. Purpose
+## Experiments
 
-In Task 2, we tested different loss functions to find out which one gives the best image segmentation results.
+All runs use a seed of `42`, a batch size of `16`, Adam, and 20 epochs. The official dataset split is divided into 1,600 training images and 400 validation images, with a separate 2,000-image test set.
 
-We used the same model architecture, model initialization, dataset splits, and training settings for a fair comparison.
+### Task 1: Baseline
 
-We tested four different loss functions.
+The baseline FCN was trained with cross-entropy loss.
 
-## 2. Loss Functions Tested
+### Task 2: Loss functions
 
-### 1. Cross-Entropy Loss (CE)
+Four loss configurations were compared with identical model initialization, data splits, and training settings:
 
-- This was the standard loss function used in Task 1.
-- It compares the predicted class of each pixel with its actual class.
-- It achieved an mIoU of 0.6777.
+| Configuration | Test mIoU | Pet IoU | Background IoU | Boundary IoU | Pixel accuracy |
+| --- | ---:| ---:| ---:| ---:| ---:|
+| Cross-entropy | 0.6809 | 0.7550 | 0.8605 | 0.4271 | 0.8705 |
+| Weighted cross-entropy | 0.6893 | 0.7474 | 0.8538 | 0.4666 | 0.8639 |
+| Dice | 0.6973 | 0.7658 | 0.8686 | 0.4574 | 0.8775 |
+| Cross-entropy + Dice | **0.6988** | 0.7626 | 0.8671 | 0.4668 | 0.8765 |
 
-### 2. Weighted Cross-Entropy Loss
+Cross-entropy + Dice was selected for the learning-rate experiments based on validation mIoU.
 
-- In our dataset, boundary pixels are much fewer than pet and background pixels.
-- To solve this imbalance, we gave more importance to boundary pixels.
-- The model improved its boundary detection compared to standard Cross-Entropy.
-- It achieved an mIoU of 0.6802.
+### Task 3: Learning rate
 
-### 3. Soft Dice Loss
+The selected loss was tested with fixed learning rates and cosine annealing:
 
-- This loss function focuses on how well the predicted regions overlap with the actual regions.
-- It helps the model learn better segmentation results, especially when some classes have fewer pixels.
-- It achieved the highest mIoU of 0.6895.
+| Configuration | Test mIoU |
+| --- | ---:|
+| `0.01`, fixed | 0.6511 |
+| `0.001`, fixed | 0.6988 |
+| `0.0001`, fixed | 0.6547 |
+| `0.001`, cosine decay | **0.7052** |
 
-### 4. Combined CE + Dice Loss
+An initial learning rate of `0.001` with cosine decay was selected for Task 4.
 
-- This loss combines Cross-Entropy Loss and Dice Loss.
-- Both losses were given equal importance (50% each).
-- It achieved an mIoU of 0.6882.
+### Task 4: Deep supervision
 
-## 3. Results Comparison
+Auxiliary losses were added to the decoder stages:
 
-| Loss Function | mIoU | Pet IoU | Background IoU | Boundary IoU | Pixel Accuracy |
-| --- | --- | --- | --- | --- | --- |
-| CE | 0.6777 | 0.7506 | 0.8568 | 0.4257 | 0.8668 |
-| Weighted CE | 0.6802 | 0.7462 | 0.8480 | 0.4463 | 0.8600 |
-| Dice | 0.6895 | 0.7604 | 0.8550 | 0.4530 | 0.8697 |
-| CE + Dice | 0.6882 | 0.7639 | 0.8605 | 0.4401 | 0.8731 |
+| Auxiliary weights (`d3`, `d2`) | Test mIoU | Pet IoU | Background IoU | Boundary IoU | Pixel accuracy |
+| --- | ---:| ---:| ---:| ---:| ---:|
+| `(0, 0)` final head only | 0.7052 | 0.7717 | 0.8726 | 0.4712 | 0.8797 |
+| `(0.5, 0.5)` equal weights | 0.7096 | 0.7764 | 0.8759 | 0.4765 | 0.8826 |
+| `(0.75, 0.25)` decreasing weights | **0.7117** | 0.7794 | 0.8768 | 0.4790 | 0.8838 |
 
-## 4. Key Findings
+The decreasing-weight configuration achieved the strongest validation and test performance.
 
-- **CE Loss:** Gave a good starting result but was less effective at detecting boundary pixels.
-- **Weighted CE Loss:** Improved boundary detection by giving more importance to boundary pixels.
-- **Dice Loss:** Achieved the highest overall mIoU and the highest Boundary IoU.
-- **CE + Dice Loss:** Achieved the highest pixel accuracy and Background IoU.
+## Best configuration
 
-## 5. Final Selection
+| Setting | Value |
+| --- | --- |
+| Loss | Cross-entropy + Dice |
+| Initial learning rate | `0.001` |
+| Schedule | Cosine annealing |
+| Auxiliary weights | `d3 = 0.75`, `d2 = 0.25` |
+| Epochs | 20 |
+| Best validation mIoU | 0.7046 |
+| Test mIoU | **0.7117** |
+| Test pixel accuracy | 0.8838 |
 
-**Selected Loss Function: Soft Dice Loss**
+For qualitative test predictions and error maps, see [`REPORT.md`](REPORT.md).
 
-We selected Soft Dice Loss because it achieved the highest overall mIoU score of **0.6895**.
+![Qualitative test predictions](report_assets/qualitative_six_test_images.png)
 
-It also achieved the highest Boundary IoU score of **0.4530**, meaning it was better at identifying object boundaries than the other tested loss functions.
+## Setup
 
-Although CE + Dice achieved slightly higher pixel accuracy, Dice Loss gave the best overall segmentation performance based on mIoU.
+Python, PyTorch, torchvision, NumPy, Pillow, and Matplotlib are required. A GPU is recommended but not required.
 
+```bash
+python -m pip install torch torchvision numpy pillow matplotlib
+```
 
----
+Open the notebook in Jupyter or Google Colab:
 
-# Overall Conclusion
+```bash
+jupyter notebook UPDATE3.ipynb
+```
 
-In Task 1, we successfully built and trained a Baseline FCN model for image segmentation. In Task 2, we tested four different loss functions to improve its performance.
+The notebook downloads the Oxford-IIIT Pet dataset through `torchvision.datasets.OxfordIIITPet`; no Kaggle account or manual dataset download is required.
 
-Our experiments showed that Soft Dice Loss performed the best overall, increasing the mIoU from **0.6777 to 0.6895**.
+## Reproduce the experiments
 
-Therefore, we selected Soft Dice Loss as the best loss function for our image segmentation model.
+1. Install the dependencies above.
+2. Open [`UPDATE3.ipynb`](UPDATE3.ipynb).
+3. Run all cells from top to bottom.
+
+The notebook automatically:
+
+- Downloads and prepares the dataset
+- Resizes images and masks to `128 x 128`
+- Creates train, validation, and test loaders
+- Trains and validates each configuration
+- Saves the best checkpoint and epoch history for each run
+- Evaluates the selected checkpoints on the test set
+- Generates the figures under `report_assets/`
+
+The notebook uses the official trainval and test lists and only the training split for class-weight and model-tuning decisions. The test set remains untouched until final evaluation.
+
+## Metrics
+
+- **Mean IoU (mIoU):** Mean intersection-over-union across pet, background, and boundary classes
+- **Class IoU:** Intersection-over-union for one class
+- **Pixel accuracy:** Fraction of correctly classified pixels
+
+The per-pixel confusion matrix uses rows for ground-truth classes and columns for predicted classes.
+
+## Notes
+
+- `torchvision` downloads the dataset on first use.
+- Model checkpoints and histories are generally written under `results/` when running the notebook.
+- Recorded timing values sum training and validation time per epoch and exclude some setup and saving overhead.
+- Report assets are included so the figures can be viewed without rerunning the notebook.
